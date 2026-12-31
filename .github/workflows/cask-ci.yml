@@ -1,0 +1,76 @@
+# Validate every cask when one is added or changed.
+#
+# Casks must live inside a tap (`brew info --cask ./Casks/x.rb` is refused:
+# "Homebrew requires casks to be in a tap"), so we link the checkout into
+# Homebrew's Library/Taps and then audit by token.
+#
+# Trio, one job, macOS runner (casks have no Linux support):
+#   - style      : Ruby/cask style that audit does not cover
+#   - readall    : the cask parses and loads on every OS/arch branch
+#   - audit --online : the workhorse — verifies the download URL exists and its
+#                      sha256 matches, catching a deleted asset or a wrong digest
+#                      before a user ever installs.
+#
+# The weekly schedule is the only way to catch an upstream that deletes a release
+# or reuses a tag after a cask was written — PRs and pushes never see that.
+name: Cask CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Casks/**
+      - .github/workflows/cask-ci.yml
+  pull_request:
+    paths:
+      - Casks/**
+      - .github/workflows/cask-ci.yml
+  schedule:
+    - cron: "0 7 * * 1"  # Mon 07:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cask-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  # `audit --online` hits the GitHub API. The runner's shared IP caps at 60 req/hr
+  # and goes red on "rate limit exceeded"; the run's own token lifts that to 1000.
+  HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+
+jobs:
+  cask:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Place the checkout as the tap
+        run: |
+          tap="$(brew --repository)/Library/Taps/${GITHUB_REPOSITORY_OWNER}/$(basename "$GITHUB_REPOSITORY")"
+          mkdir -p "$(dirname "$tap")"
+          rm -rf "$tap"
+          ln -s "$GITHUB_WORKSPACE" "$tap"
+
+      # Homebrew 6+ refuses to load a non-official tap until it is trusted; the
+      # headless runner can't confirm that interactively, so trust it here.
+      - run: brew trust kiblik/mis
+
+      - name: Style
+        run: brew style kiblik/mis
+
+      - name: Load on every OS/arch
+        run: brew readall --aliases --os=all --arch=all kiblik/mis
+
+      - name: Audit online
+        run: |
+          set -euo pipefail
+          for f in Casks/*.rb; do
+            token="$(basename "$f" .rb)"
+            echo "::group::$token"
+            brew audit --cask --online "kiblik/mis/$token"
+            echo "::endgroup::"
+          done

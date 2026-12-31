@@ -1,0 +1,126 @@
+# Bump casks on schedule and open a PR for each one with a newer upstream release.
+#
+# Adapted from Homebrew/homebrew-cask's autobump.yml and calvindotsg/homebrew-tap's
+# livecheck-casks.yml, trimmed to a single-cask personal tap: no commit signing, no
+# DMG Developer-Team-ID verification (we have no pinned Team IDs to check against), no
+# matrix/artifact publish. Casks need a macOS runner — Homebrew has no cask support on
+# Linux.
+name: livecheck casks
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/livecheck-casks.yml]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Check and verify only; set false to open the PRs."
+        type: boolean
+        default: true
+  schedule:
+    - cron: "0 7 * * *"  # daily
+
+# A dry run must not cancel a queued real run, so give it its own group.
+concurrency:
+  group: livecheck-casks${{ (github.event_name == 'workflow_dispatch' && toJSON(inputs.dry_run) != 'false') && '-dry-run' || '' }}
+  cancel-in-progress: false
+
+# Every write uses the PAT below, so the ambient GITHUB_TOKEN needs no scopes.
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  bump-casks:
+    runs-on: macos-latest
+    env:
+      HOMEBREW_DEVELOPER: 1
+      HOMEBREW_NO_INSTALL_FROM_API: 1  # read casks from the local tap clone, not the API
+      HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.HOMEBREW_TOKEN }}
+      GH_TOKEN: ${{ secrets.HOMEBREW_TOKEN }}
+    steps:
+      - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
+
+      - name: Tap this repo
+        run: brew tap kiblik/mis
+
+      # Homebrew 6+ refuses to LOAD casks from an untrusted tap, and `brew tap` does
+      # not confer trust — only `brew trust` does. Idempotent: "Already trusted tap".
+      - run: brew trust --tap kiblik/mis
+
+      # Writes and commits locally, opens nothing. The push/PR below is guarded by
+      # dry_run, so a dry run leaves the runner's tap clone untouched on main.
+      - name: Write cask bumps
+        id: bump
+        shell: bash
+        run: |
+          set -euo pipefail
+          tap_dir=$(brew --repo kiblik/mis)
+          base=$(git -C "$tap_dir" rev-parse HEAD)
+          bumped=""
+
+          # Add new casks to this list.
+          casks=(
+            perfect-offline-translator
+          )
+
+          for cask in "${casks[@]}"; do
+            latest=$(brew livecheck --cask --newer-only --json "kiblik/mis/$cask" \
+                       | jq -r '.[0].version.latest // empty')
+            [ -z "$latest" ] && { echo "$cask: already current"; continue; }
+            echo "$cask: bumping to $latest"
+
+            # Reset so this cask's branch carries exactly one commit on top of main,
+            # even when several casks bump in one run.
+            git -C "$tap_dir" reset --hard "$base"
+            # --write-only --commit writes and commits but opens no PR; we push and
+            # open it ourselves, so a run can dedup against an already-open PR.
+            brew bump-cask-pr --no-fork --no-browse --version "$latest" "kiblik/mis/$cask" \
+              --write-only --commit
+            bumped="$bumped $cask:$latest"
+          done
+
+          # shellcheck disable=SC2086
+          echo "bumped=$bumped" >> "$GITHUB_OUTPUT"
+
+      # Push a branch and open a PR per bumped cask. Skips a cask whose bump branch is
+      # already open upstream, so the daily cron doesn't stack duplicate PRs.
+      - name: Push branches and open PRs
+        if: steps.bump.outputs.bumped != '' && (github.event_name != 'workflow_dispatch' || toJSON(inputs.dry_run) == 'false')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tap_dir=$(brew --repo kiblik/mis)
+          base=$(git -C "$tap_dir" rev-parse HEAD)
+          if [ -f "$(git -C "$tap_dir" rev-parse --git-dir)/shallow" ]; then
+            git -C "$tap_dir" fetch --unshallow
+          fi
+          for pair in ${BUMPED}; do
+            cask=${pair%%:*}
+            latest=${pair#*:}
+            git -C "$tap_dir" reset --hard "$base"
+            brew bump-cask-pr --no-fork --no-browse --version "$latest" "kiblik/mis/$cask" \
+              --write-only --commit
+            safe=$(printf '%s' "$latest" | tr -c 'A-Za-z0-9._-' '-')
+            branch="bump-${cask}-${safe}"
+            if git -C "$tap_dir" ls-remote --exit-code --heads \
+                 "https://github.com/${GITHUB_REPOSITORY}" "$branch" >/dev/null 2>&1; then
+              echo "::warning::$cask: branch $branch already exists upstream — an earlier bump PR is open. Skipping."
+              continue
+            fi
+            git -C "$tap_dir" push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" \
+              "HEAD:refs/heads/${branch}"
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+              --title "Bump $cask to $latest" \
+              --body "Automated cask bump by the livecheck cron (upstream $latest)."
+          done
+        env:
+          BUMPED: ${{ steps.bump.outputs.bumped }}
+
+      - name: Dry run — report without opening
+        if: steps.bump.outputs.bumped != '' && github.event_name == 'workflow_dispatch' && toJSON(inputs.dry_run) != 'false'
+        shell: bash
+        run: |
+          echo "::notice title=Dry run::Would open PRs for: ${BUMPED// / }. Re-run with dry_run=false to open them."
+        env:
+          BUMPED: ${{ steps.bump.outputs.bumped }}
