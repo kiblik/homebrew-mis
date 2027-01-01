@@ -80,7 +80,11 @@ jobs:
             bumped="$bumped $cask:$latest"
           done
 
+          # Emit the *original* base so the push step resets to main, not to this
+          # step's own bump commit (recomputing HEAD there would re-bump a cask
+          # already at target and die with "Unable to update cask").
           # shellcheck disable=SC2086
+          echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "bumped=$bumped" >> "$GITHUB_OUTPUT"
 
       # Push a branch and open a PR per bumped cask. Skips a cask whose bump branch is
@@ -91,7 +95,7 @@ jobs:
         run: |
           set -euo pipefail
           tap_dir=$(brew --repo kiblik/mis)
-          base=$(git -C "$tap_dir" rev-parse HEAD)
+          base="$BASE"  # original main HEAD from the bump step, not the bumped one
           if [ -f "$(git -C "$tap_dir" rev-parse --git-dir)/shallow" ]; then
             git -C "$tap_dir" fetch --unshallow
           fi
@@ -116,6 +120,7 @@ jobs:
           done
         env:
           BUMPED: ${{ steps.bump.outputs.bumped }}
+          BASE: ${{ steps.bump.outputs.base }}
 
       - name: Dry run — report without opening
         if: steps.bump.outputs.bumped != '' && github.event_name == 'workflow_dispatch' && toJSON(inputs.dry_run) != 'false'
