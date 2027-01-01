@@ -25,7 +25,9 @@ concurrency:
   group: livecheck-casks${{ (github.event_name == 'workflow_dispatch' && toJSON(inputs.dry_run) != 'false') && '-dry-run' || '' }}
   cancel-in-progress: false
 
-# Every write uses the PAT below, so the ambient GITHUB_TOKEN needs no scopes.
+# Writes (push, gh pr create) and the livecheck API calls use the ambient
+# GITHUB_TOKEN; the declared scopes below are what let it do that, so no PAT
+# secret is needed.
 permissions:
   contents: write
   pull-requests: write
@@ -36,8 +38,8 @@ jobs:
     env:
       HOMEBREW_DEVELOPER: 1
       HOMEBREW_NO_INSTALL_FROM_API: 1  # read casks from the local tap clone, not the API
-      HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.HOMEBREW_TOKEN }}
-      GH_TOKEN: ${{ secrets.HOMEBREW_TOKEN }}
+      HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
 
