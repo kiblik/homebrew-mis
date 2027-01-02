@@ -57,13 +57,13 @@ jobs:
 
       # Homebrew 6+ refuses to load a non-official tap until it is trusted; the
       # headless runner can't confirm that interactively, so trust it here.
-      - run: brew trust kiblik/mis
+      - run: brew trust kiblik/misc
 
       - name: Style
-        run: brew style kiblik/mis
+        run: brew style kiblik/misc
 
       - name: Load on every OS/arch
-        run: brew readall --aliases --os=all --arch=all kiblik/mis
+        run: brew readall --aliases --os=all --arch=all kiblik/misc
 
       - name: Audit online
         run: |
@@ -71,6 +71,6 @@ jobs:
           for f in Casks/*.rb; do
             token="$(basename "$f" .rb)"
             echo "::group::$token"
-            brew audit --cask --online "kiblik/mis/$token"
+            brew audit --cask --online "kiblik/misc/$token"
             echo "::endgroup::"
           done

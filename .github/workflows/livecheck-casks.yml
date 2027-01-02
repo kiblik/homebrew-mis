@@ -42,11 +42,11 @@ jobs:
       - uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
 
       - name: Tap this repo
-        run: brew tap kiblik/mis
+        run: brew tap kiblik/misc
 
       # Homebrew 6+ refuses to LOAD casks from an untrusted tap, and `brew tap` does
       # not confer trust — only `brew trust` does. Idempotent: "Already trusted tap".
-      - run: brew trust --tap kiblik/mis
+      - run: brew trust --tap kiblik/misc
 
       # Writes and commits locally, opens nothing. The push/PR below is guarded by
       # dry_run, so a dry run leaves the runner's tap clone untouched on main.
@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tap_dir=$(brew --repo kiblik/mis)
+          tap_dir=$(brew --repo kiblik/misc)
           base=$(git -C "$tap_dir" rev-parse HEAD)
           bumped=""
 
@@ -65,7 +65,7 @@ jobs:
           )
 
           for cask in "${casks[@]}"; do
-            latest=$(brew livecheck --cask --newer-only --json "kiblik/mis/$cask" \
+            latest=$(brew livecheck --cask --newer-only --json "kiblik/misc/$cask" \
                        | jq -r '.[0].version.latest // empty')
             [ -z "$latest" ] && { echo "$cask: already current"; continue; }
             echo "$cask: bumping to $latest"
@@ -75,7 +75,7 @@ jobs:
             git -C "$tap_dir" reset --hard "$base"
             # --write-only --commit writes and commits but opens no PR; we push and
             # open it ourselves, so a run can dedup against an already-open PR.
-            brew bump-cask-pr --no-fork --no-browse --version "$latest" "kiblik/mis/$cask" \
+            brew bump-cask-pr --no-fork --no-browse --version "$latest" "kiblik/misc/$cask" \
               --write-only --commit
             bumped="$bumped $cask:$latest"
           done
@@ -94,7 +94,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tap_dir=$(brew --repo kiblik/mis)
+          tap_dir=$(brew --repo kiblik/misc)
           base="$BASE"  # original main HEAD from the bump step, not the bumped one
           if [ -f "$(git -C "$tap_dir" rev-parse --git-dir)/shallow" ]; then
             git -C "$tap_dir" fetch --unshallow
@@ -103,7 +103,7 @@ jobs:
             cask=${pair%%:*}
             latest=${pair#*:}
             git -C "$tap_dir" reset --hard "$base"
-            brew bump-cask-pr --no-fork --no-browse --version "$latest" "kiblik/mis/$cask" \
+            brew bump-cask-pr --no-fork --no-browse --version "$latest" "kiblik/misc/$cask" \
               --write-only --commit
             safe=$(printf '%s' "$latest" | tr -c 'A-Za-z0-9._-' '-')
             branch="bump-${cask}-${safe}"
