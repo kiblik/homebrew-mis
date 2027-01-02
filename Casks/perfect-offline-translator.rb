@@ -1,13 +1,13 @@
 cask "perfect-offline-translator" do
-  version "1.6.3"
+  version "1.7.4"
 
   on_arm do
-    sha256 "a6c723981b6975b79b51fc150e440909fcd02ce2006a7cf9b49f0a56bad97863"
+    sha256 "f47d8ff72289547ed0947e58c5a8e9ad30bb5f25243ba752e230fdc47875f91f"
 
     url "https://github.com/wilderko/perfect-offline-translator/releases/download/v#{version}/Perfect-Offline-Translator-macos-arm64.dmg"
   end
   on_intel do
-    sha256 "5db00c44a01aa44b28b242d5165e8e5c69783064d652592b5e1cffef2f3e6506"
+    sha256 "6d49ac691859ce940c4f40f822023fd9da6a8c612ecd042247bb77352ee34875"
 
     url "https://github.com/wilderko/perfect-offline-translator/releases/download/v#{version}/perfect-offline-translator-v#{version}-macos.zip",
         only_path: "perfect-offline-translator-v#{version}-macos"
